@@ -78,7 +78,7 @@ This page has no sign-in, ads or tracking cookies, and its owner does not try to
 
 Links on the page lead to other sites, including GitHub (owned by Microsoft), where this note is kept. Those sites have their own privacy policies and may use cookies. GitHub shows the owner how many people view this repository, but not who they are.
 
-About 65 pages can be open at once, and 4 per household. If the page is full, try again in a few minutes.
+About 65 pages can be open at once, and 4 per household. If the page is full, it says so and opens by itself when there is room.
 
 ## What was removed
 
