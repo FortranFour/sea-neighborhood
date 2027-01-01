@@ -101,7 +101,7 @@ sections:
                 state_header: Water
                 secondary_info:
                   entity: sensor.tides_water_temperature_trend
-                  name: 'Water, next 2 days:'
+                  name: 'Water:'
                 entities:
                   - entity: sensor.beach_air_temp
                     name: Air
