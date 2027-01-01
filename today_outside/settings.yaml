@@ -1,0 +1,9 @@
+# Which readings Today Outside uses. The names are examples.
+
+today_outside:
+  weather: weather.pirateweather          # hourly forecast
+  water: sensor.beach_water_temp          # Scripps Pier
+  beach_air: sensor.beach_air_temp        # Scripps Pier
+  bluff_air: sensor.bluff_air_temp        # a thermometer up on the bluff
+  aqi: sensor.airnow_aqi
+  alerts: sensor.la_jolla_nws_alerts

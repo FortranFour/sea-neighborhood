@@ -1,0 +1,273 @@
+# The layout of the SEA Neighborhood page, as of January 1, 2027.
+#
+# Each block is one card on the page, in order. To make it readable, this is an edited
+# copy: the styling (fonts, margins, rounded corners) and the settings that stop taps
+# from doing anything are left out. Names such as sensor.beach_water_temp are
+# explained in formulas.yaml.
+
+title: Neighborhood
+type: sections
+max_columns: 3
+sections:
+
+  # ---- Across the top ---------------------------------------------------------------
+  - type: grid
+    column_span: 3
+    cards:
+      - type: custom:sea-banner-card          # today_outside/today-outside-card.js
+        entity: sensor.today_outside
+        title: Scripps Estates Associates
+        url: https://sealajolla.wordpress.com/
+        button: Visit the SEA website
+        photo: https://sealajolla.wordpress.com/wp-content/uploads/2017/01/cropped-sumner-canyon.jpg?w=1200
+        credit: 'Photo: Suzy Ticho'
+        holiday: sensor.holiday_today
+      - type: custom:today-outside-card       # today_outside/today-outside-card.js
+        entity: sensor.today_outside
+
+  # ---- First column -----------------------------------------------------------------
+  - type: grid
+    cards:
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Curbside
+          - type: custom:mushroom-template-card
+            icon: mdi:dump-truck
+            icon_color: >-
+              {{ 'green' if states('sensor.neighborhood_trash_truck').startswith('Seen')
+                 else 'blue' if states('sensor.neighborhood_next_pickup').startswith(('Today','Tomorrow'))
+                 else 'grey' }}
+            primary: >-
+              {% set p = states('sensor.neighborhood_next_pickup').split(': ', 1) %}
+              Pickup {{ p[0] | replace('Today', 'today') | replace('Tomorrow', 'tomorrow') }}
+            secondary: >-
+              {% set p = states('sensor.neighborhood_next_pickup').split(': ', 1) %}
+              {{ p[1] | capitalize if p | length > 1 else '' }}
+          # Each of these two lines is hidden when there is nothing to say.
+          - type: entities
+            entities:
+              - entity: sensor.neighborhood_trash_truck
+                name: Trash truck
+              - entity: sensor.neighborhood_mail_carrier
+                name: Mail
+
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Beach & Tides
+          - type: custom:mushroom-template-card
+            icon: mdi:beach
+            primary: >-
+              {% set wind = states('sensor.lj_wind_speed') | float(-1) %}
+              {% set wind_dir = states('sensor.lj_wind_sensor') %}
+              {% set dir = wind_dir ~ ' ' if wind_dir not in ['unknown','unavailable','none',''] else '' %}
+              {% if wind < 0 %}Wind unavailable
+              {% elif wind < 3 %}Calm winds
+              {% elif wind < 8 %}Light {{ dir }}breeze
+              {% elif wind < 15 %}Moderate {{ dir }}winds
+              {% else %}Strong {{ dir }}winds
+              {% endif %}
+            secondary: >-
+              {% set water = states('sensor.beach_water_temp') | float(-999) %}
+              {% set air = states('sensor.beach_air_temp') | float(-999) %}
+              {% set level = states('sensor.water_level_no_unit') | float(-1) %}
+              {% set next_tide = states('sensor.tide_icon') | lower %}
+              {% set ns = namespace(parts=[]) %}
+              {% if water > -900 and air > -900 %}
+                {% set diff = water - air %}
+                {% if diff >= 3 %}{% set ns.parts = ns.parts + ['Water is noticeably warmer than the air.'] %}
+                {% elif diff >= 1 %}{% set ns.parts = ns.parts + ['Water is slightly warmer than the air.'] %}
+                {% elif diff <= -3 %}{% set ns.parts = ns.parts + ['Water is noticeably cooler than the air.'] %}
+                {% elif diff <= -1 %}{% set ns.parts = ns.parts + ['Water is slightly cooler than the air.'] %}
+                {% else %}{% set ns.parts = ns.parts + ['Water and air temperatures are similar.'] %}
+                {% endif %}
+              {% endif %}
+              {% if 'low' in next_tide %}
+                {% set ns.parts = ns.parts + ['The tide is nearly low and still falling.' if 0 <= level <= 10
+                                              else 'The tide is falling toward low.'] %}
+              {% elif 'high' in next_tide %}
+                {% set ns.parts = ns.parts + ['The tide is nearly high and still rising.' if level >= 90
+                                              else 'The tide is rising toward high.'] %}
+              {% elif 0 <= level <= 10 %}{% set ns.parts = ns.parts + ['The tide is near low.'] %}
+              {% elif level >= 90 %}{% set ns.parts = ns.parts + ['The tide is near high.'] %}
+              {% endif %}
+              {{ ns.parts | join(' ') }}
+          - type: entities
+            entities:
+              - type: custom:multiple-entity-row
+                entity: sensor.beach_water_temp
+                name: Temperature
+                state_header: Water
+                secondary_info:
+                  entity: sensor.tides_water_temperature_trend
+                  name: 'Water, next 2 days:'
+                entities:
+                  - entity: sensor.beach_air_temp
+                    name: Air
+              - type: custom:multiple-entity-row
+                entity: sensor.lj_wind_speed
+                name: Wind
+                state_header: Speed
+                entities:
+                  - entity: sensor.lj_wind_sensor
+                    name: Direction
+          - type: custom:earth-universe-tide-card
+
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Waves
+          - type: custom:earth-universe-wave-card
+            summary: true
+            spot: Scripps Pier
+
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Tidal Current
+          - type: custom:earth-universe-current-card
+            summary: true
+
+      - type: custom:mushroom-template-card
+        icon: mdi:ferry
+        primary: Ships off Scripps Pier
+        secondary: See the live map at AIS-catcher
+        tap_action:
+          action: url
+          url_path: https://www.aiscatcher.org/livemap?lat=32.8663&lon=-117.2546&zoom=11
+
+  # ---- Second column ----------------------------------------------------------------
+  - type: grid
+    cards:
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Weather & Hazards
+          - type: custom:mushroom-template-card
+            primary: "{{ states('sensor.weather_outlook') if has_value('sensor.weather_outlook') else 'Weather data unavailable' }}"
+            secondary: "{{ state_attr('sensor.weather_outlook', 'details') or '' }}"
+          - type: custom:weather-forecast-card
+            entity: weather.pirateweather
+            name: La Jolla
+            default_forecast: daily
+            forecast:
+              mode: chart
+              default_chart_attribute: temperature_and_precipitation
+              extra_attribute: wind_direction
+          - type: custom:weather-radar-card
+            data_source: RainViewer-DarkSky
+            map_style: OSM
+            center_latitude: 32.8663             # Scripps Pier
+            center_longitude: -117.2546
+            zoom_level: 7
+            wind_source: ndfd_wind
+            show_wildfires: true
+            show_earthquakes: true
+            earthquake_min_magnitude: 3
+            earthquake_period: week
+            show_alerts: false
+
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Air Quality
+          # The page's version also allows for an indoor reading, which is not used here.
+          - type: custom:mushroom-template-card
+            icon: mdi:air-filter
+            icon_color: >-
+              {% set aqi = states('sensor.airnow_with_aqi_units') | float(-1) %}
+              {{ 'red' if aqi >= 150 else 'orange' if aqi >= 100 else 'amber' if aqi > 50 else 'blue' }}
+            primary: >-
+              {% set aqi = states('sensor.airnow_with_aqi_units') | float(-1) %}
+              {% if aqi < 0 %}Atmospheric conditions unavailable
+              {% elif aqi > 100 %}Outdoor air quality needs attention
+              {% else %}Air quality is generally favorable
+              {% endif %}
+            secondary: >-
+              {% set o = states('sensor.airnow_with_aqi_units') | float(-1) %}
+              {{ (o | round | int) ~ ' on the air quality index.' if o >= 0 }}
+          - type: entities
+            entities:
+              - type: custom:multiple-entity-row
+                entity: sensor.airnow_with_aqi_units
+                name: Air Pollution
+                state_header: Index
+                entities:
+                  - entity: sensor.airnow_pm2_5
+                    name: PM2.5
+                  - entity: sensor.airnow_o3
+                    name: Ozone
+
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Night Sky
+          - type: custom:earth-universe-sky-card
+            summary: true
+
+  # ---- Third column -----------------------------------------------------------------
+  - type: grid
+    cards:
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Airspace
+          - type: custom:mushroom-template-card
+            icon: mdi:radar
+            primary: "{{ states('sensor.neighborhood_airspace').split(': ', 1)[0] }}"
+            secondary: >-
+              {% set s = states('sensor.neighborhood_airspace').split(': ', 1) %}
+              {{ s[1] if s | length > 1 else 'Live positions near Scripps Pier.' }}
+          - type: custom:channel-niner-card
+            summary: false
+            rows: 5
+            center: [32.8663, -117.2546]
+            center_name: Scripps Pier
+
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Airport
+          - type: custom:mushroom-template-card
+            icon: mdi:plane-car
+            icon_color: >-
+              {% set t = states('sensor.neighborhood_airport_minutes') %}
+              {{ 'grey' if not is_number(t) else 'red' if t | float >= 40 else 'orange' if t | float >= 30
+                 else 'amber' if t | float >= 25 else 'green' }}
+            primary: >-
+              {% set t = states('sensor.neighborhood_airport_minutes') %}
+              {{ t | float | round | int ~ ' min to airport' if is_number(t) else 'Airport travel time unavailable' }}
+            secondary: >-
+              {% set t = states('sensor.neighborhood_airport_minutes') %}
+              {% if not is_number(t) %}I-5 South
+              {% elif t | float >= 40 %}I-5 South · heavy traffic
+              {% elif t | float >= 30 %}I-5 South · significant traffic
+              {% elif t | float >= 25 %}I-5 South · moderate traffic
+              {% else %}I-5 South · traffic is light
+              {% endif %}
+          - type: statistics-graph
+            title: 14-day travel pattern
+            chart_type: line
+            days_to_show: 14
+            period: hour
+            stat_types: [mean, min, max]
+            entities:
+              - entity: sensor.neighborhood_airport_minutes
+                name: Airport
+
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Sunlight
+          - type: custom:earth-universe-sun-card
+            summary: true
+
+      - type: custom:stack-in-card
+        cards:
+          - type: heading
+            heading: Time to Sunburn
+          - type: custom:earth-universe-burn-card
+            summary: true
+
+  # ---- Across the bottom: links to the code -----------------------------------------

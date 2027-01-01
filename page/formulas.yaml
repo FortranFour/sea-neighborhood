@@ -1,0 +1,418 @@
+# The small formulas behind the SEA Neighborhood page, as of January 1, 2027.
+#
+# They read public sources and put the numbers into words. The larger pieces have
+# code of their own: see the README.
+#
+# Two are left out on purpose: the "Trash truck" and "Mail" lines. They come from one
+# household's own equipment, and how it works is private. What they do is this. They
+# say only that something was seen, never that it was not, because a truck can be
+# missed. The time of the mail is rounded up to the half hour.
+#
+# The place used for weather alerts and wildfires is Scripps Pier here. The page itself
+# uses a point nearby in the neighborhood.
+
+# ---- The pier: water and air temperature, from NOAA every 6 minutes ----------------
+
+- resource: https://api.tidesandcurrents.noaa.gov/api/prod/datagetter
+  params:
+    product: water_temperature
+    date: latest
+    station: '9410230'
+    units: english
+    time_zone: lst_ldt
+    format: json
+    application: home_assistant
+  timeout: 30
+  scan_interval: 360
+  sensor:
+  - name: water_temp
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °F
+    availability: '{{ value_json is defined and value_json.data is defined and value_json.data[0].v | is_number
+      }}'
+    value_template: '{{ value_json.data[0].v }}'
+    json_attributes_path: $.data[0]
+    json_attributes:
+    - t
+- resource: https://api.tidesandcurrents.noaa.gov/api/prod/datagetter
+  params:
+    product: air_temperature
+    date: latest
+    station: '9410230'
+    units: english
+    time_zone: lst_ldt
+    format: json
+    application: home_assistant
+  timeout: 30
+  scan_interval: 360
+  sensor:
+  - name: Scripps Pier air temp
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: °F
+    availability: '{{ value_json is defined and value_json.data is defined and value_json.data[0].v | is_number
+      }}'
+    value_template: '{{ value_json.data[0].v }}'
+    json_attributes_path: $.data[0]
+    json_attributes:
+    - t
+
+# ---- Weather alerts (National Weather Service) and wildfires (NIFC) ----------------
+
+- resource: https://api.weather.gov/alerts/active?point=32.8663,-117.2546
+  headers:
+    Accept: application/geo+json
+    User-Agent: HomeAssistant-LocalWeatherSummary/1.0
+  scan_interval: 300
+  timeout: 30
+  sensor:
+  - name: La Jolla NWS Alerts
+    value_template: |-
+      {% if value_json is defined and value_json is mapping and value_json.get('features') is list and not (value_json.get('pagination') or {}).get('next') and not value_json.get('error') %}
+        {{ value_json.features | count }}
+      {% else %}
+        unknown
+      {% endif %}
+    json_attributes:
+    - features
+    icon: mdi:weather-cloudy-alert
+- resource: https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/WFIGS_Interagency_Perimeters_Current/FeatureServer/0/query
+  params:
+    where: attr_IncidentTypeCategory = 'WF' AND poly_GISAcres >= 10
+    geometry: -117.2546,32.8663
+    geometryType: esriGeometryPoint
+    inSR: '4326'
+    spatialRel: esriSpatialRelIntersects
+    distance: '100'
+    units: esriSRUnit_StatuteMile
+    outFields: poly_IncidentName,poly_GISAcres,attr_PercentContained
+    orderByFields: poly_GISAcres DESC
+    returnGeometry: 'false'
+    f: json
+  scan_interval: 900
+  timeout: 30
+  sensor:
+  - name: La Jolla Wildfire Perimeters
+    value_template: |-
+      {% if value_json is defined and value_json is mapping and value_json.get('features') is list and not value_json.get('exceededTransferLimit', false) and not value_json.get('error') %}
+        {{ value_json.features | count }}
+      {% else %}
+        unknown
+      {% endif %}
+    json_attributes:
+    - features
+    icon: mdi:fire-alert
+
+# ---- The beach in words ------------------------------------------------------------
+# The tides themselves are calculated by Earth & Universe.
+
+- name: Next tide
+  default_entity_id: sensor.next_tide
+  icon: '{{ ''mdi:wave'' if this.state | default('''') | regex_match(''Low'') else ''mdi:waves'' }}'
+  availability: '{{ has_value(''sensor.tides_next_high'') and has_value(''sensor.tides_next_low'') }}'
+  state: '{% set high = as_timestamp(states(''sensor.tides_next_high''), 0) %} {% set low = as_timestamp(states(''sensor.tides_next_low''),
+    0) %} {{ ''High'' if high < low else ''Low'' }} tide {{ [high, low] | min | timestamp_custom(''%-I:%M\u00a0%p'')
+    }}'
+- name: Tide (%)
+  default_entity_id: sensor.water_level_no_unit
+  availability: '{{ has_value(''sensor.tides_percent_of_high'') }}'
+  state: '{{ states(''sensor.tides_percent_of_high'') | float(0) | round(0) }}'
+- name: Tide Text
+  default_entity_id: sensor.tide_text
+  availability: '{{ states(''sensor.next_tide'') not in [''unknown'', ''unavailable'', ''none'', ''None''] }}'
+  state: '{{ states("sensor.next_tide").split(" ")[0] }}'
+- name: Tide Icon
+  default_entity_id: sensor.tide_icon
+  availability: '{{ states(''sensor.next_tide'') not in [''unknown'', ''unavailable'', ''none'', ''None''] }}'
+  state: '{{ states("sensor.next_tide") }}'
+  icon: |-
+    {% if is_state('sensor.tide_text', 'Low') %}
+      mdi:waves-arrow-left
+    {% else %}
+      mdi:waves-arrow-up
+    {% endif %}
+- name: Beach water temperature
+  default_entity_id: sensor.beach_water_temp
+  unit_of_measurement: °F
+  availability: |-
+    {{ ['sensor.water_temp', 'sensor.noaa_ndbc_ocean_weather_46254_water_temperature']
+       | map('states') | select('is_number') | list | count > 0 }}
+  state: |-
+    {{ ['sensor.water_temp', 'sensor.noaa_ndbc_ocean_weather_46254_water_temperature']
+       | map('states') | select('is_number') | map('float') | first | round(1) }}
+- name: Air temperature
+  default_entity_id: sensor.beach_air_temp
+  unit_of_measurement: °F
+  availability: |-
+    {{ is_number(states('sensor.scripps_pier_air_temp'))
+       or state_attr('weather.second_source', 'temperature') is not none }}
+  state: |-
+    {% if is_number(states('sensor.scripps_pier_air_temp')) %}
+      {{ states('sensor.scripps_pier_air_temp') }}
+    {% else %}
+      {{ state_attr('weather.second_source', 'temperature') }}
+    {% endif %}
+
+# ---- Wind and air quality ----------------------------------------------------------
+
+- name: Wind speed
+  default_entity_id: sensor.lj_wind_speed
+  unit_of_measurement: MPH
+  state: '{{ state_attr("weather.second_source", "wind_speed") | float(0) | round(1) }}'
+- name: Wind direction
+  default_entity_id: sensor.lj_wind_sensor
+  state: |-
+    {% set direction = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW','N'] %}
+    {% set degree = state_attr('weather.second_source', 'wind_bearing') | float(0) %}
+    {{ direction[(((degree + 11.25) / 22.5) | int) % 16] if 0 <= degree <= 360 else none }}
+- name: Air quality index
+  default_entity_id: sensor.airnow_with_aqi_units
+  unit_of_measurement: aqi
+  state: '{{ states("sensor.airnow_aqi") | float(0) }}'
+
+# ---- The text under "Weather & Hazards" --------------------------------------------
+
+- name: Weather outlook
+  default_entity_id: sensor.weather_outlook
+  icon: mdi:weather-partly-cloudy
+  state: |-
+    {%- set wx_text -%}{% set w = 'weather.pirateweather' %} {% set raw = states(w) %} {% set labels = {
+      'clear-night': 'clear',
+      'cloudy': 'cloudy',
+      'exceptional': 'unusual',
+      'fog': 'foggy',
+      'hail': 'hailing',
+      'lightning': 'stormy',
+      'lightning-rainy': 'stormy with rain',
+      'partlycloudy': 'partly cloudy',
+      'pouring': 'raining heavily',
+      'rainy': 'rainy',
+      'snowy': 'snowy',
+      'snowy-rainy': 'a wintry mix',
+      'sunny': 'sunny',
+      'windy': 'windy',
+      'windy-variant': 'windy and cloudy'
+    } %} {% set temp = state_attr(w, 'temperature') %} {% set unit = state_attr(w, 'temperature_unit') or '°' %} {% if raw in ['unknown', 'unavailable', 'none', ''] or not is_number(temp) %}
+      Weather data unavailable
+    {% else %}
+      Currently {{ labels.get(raw, raw | replace('-', ' ')) }} at
+      {{ temp | float(0) | round(0) | int(0) }}{{ unit }}
+    {% endif %}{%- endset -%}{{ wx_text.split() | join(" ") }}
+  attributes:
+    details: |-
+      {%- set w = 'weather.pirateweather' -%}
+      {%- set forecast = state_attr('sensor.la_jolla_daily_forecast_cache', 'forecast') or [] -%}
+      {%- set s = namespace(current=[], outlook=[], lines=[], today=none, alert_names=[], quakes=[]) -%}
+      {%- if states(w) not in ['unknown', 'unavailable', 'none', ''] -%}
+        {%- set temp = state_attr(w, 'temperature') -%}
+        {%- set feels = state_attr(w, 'apparent_temperature') -%}
+        {%- set humidity = state_attr(w, 'humidity') -%}
+        {%- set wind = state_attr(w, 'wind_speed') -%}
+        {%- if is_number(feels) and is_number(temp) and (feels | float(0) - temp | float(0)) | abs >= 3 -%}
+          {%- set s.current = s.current + ['Feels like ' ~ (feels | round(0) | int(0)) ~ '°'] -%}
+        {%- endif -%}
+        {%- if is_number(humidity) -%}
+          {%- set s.current = s.current + [(humidity | round(0) | int(0)) ~ '% humidity'] -%}
+        {%- endif -%}
+        {%- if is_number(wind) and wind | float(0) >= 2 -%}
+          {%- set speed = wind | round(0) | int(0) -%}
+          {%- set s.current = s.current + [speed ~ ' ' ~ (state_attr(w, 'wind_speed_unit') or 'mph') ~ (' breeze' if speed <= 12 else ' wind')] -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- for f in forecast -%}
+        {%- set dt = as_datetime(f.get('datetime'), none) if f.get('datetime') else none -%}
+        {%- if s.today is none and dt is not none and as_local(dt).date() == now().date() -%}
+          {%- set s.today = f -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {%- if s.today is not none -%}
+        {%- set high = s.today.get('temperature') -%}
+        {%- set low = s.today.get('templow') -%}
+        {%- set rain = s.today.get('precipitation_probability') -%}
+        {%- if is_number(high) -%}
+          {%- set s.outlook = s.outlook + ['High ' ~ (high | round(0) | int(0)) ~ '°'] -%}
+        {%- endif -%}
+        {%- if is_number(low) -%}
+          {%- set s.outlook = s.outlook + ['Low ' ~ (low | round(0) | int(0)) ~ '°'] -%}
+        {%- endif -%}
+        {%- if is_number(rain) -%}
+          {%- set chance = rain | round(0) | int(0) -%}
+          {%- set s.outlook = s.outlook + [('Rain unlikely' if chance <= 5 else chance ~ '% chance of rain')] -%}
+        {%- endif -%}
+      {%- endif -%}
+      {%- if s.current -%}
+        {%- set s.lines = s.lines + [s.current | join(' · ')] -%}
+      {%- endif -%}
+      {%- if s.outlook -%}
+        {%- set s.lines = s.lines + [s.outlook | join(' · ')] -%}
+      {%- endif -%}
+      {%- if not s.current and not s.outlook -%}
+        {%- set s.lines = ['Current details unavailable.'] -%}
+      {%- endif -%}
+
+      {%- set a = 'sensor.la_jolla_nws_alerts' -%} {%- set alerts = state_attr(a, 'features') -%} {%- set fresh = is_number(states(a)) and alerts is list and states(a) | int(-1) == alerts | count and as_timestamp(now()) - as_timestamp(states[a].last_reported, 0) < 600 -%} {%- if not fresh -%}
+        {%- set c = 'sensor.la_jolla_nws_alerts_last_good' -%}
+        {%- set names = state_attr(c, 'alert_names') -%}
+        {%- set stamp = as_timestamp(state_attr(c, 'last_good'), none) -%}
+        {%- if stamp is not none and is_number(states(c)) and states(c) | int(-1) >= 0 and names is list and ((states(c) | int(0) == 0 and names | count == 0) or (states(c) | int(0) > 0 and names | count > 0)) -%}
+          {%- set prior = names | join(' • ') if names else 'None reported' -%}
+          {%- set when = stamp | timestamp_custom('%b %d, %I:%M %p', true) -%}
+          {%- set s.lines = s.lines + ['', 'NWS alerts: Data unavailable • Last report (' ~ when ~ ', stale): ' ~ prior] -%}
+        {%- else -%}
+          {%- set s.lines = s.lines + ['', 'NWS alerts: Data unavailable'] -%}
+        {%- endif -%}
+      {%- elif not alerts -%}
+        {%- set s.lines = s.lines + ['', 'NWS alerts: None reported'] -%}
+      {%- else -%}
+        {%- for f in alerts -%}
+          {%- set event = f.get('properties', {}).get('event') or 'Unspecified alert' -%}
+          {%- if event not in s.alert_names -%}
+            {%- set s.alert_names = s.alert_names + [event] -%}
+          {%- endif -%}
+        {%- endfor -%}
+        {%- set s.lines = s.lines + ['', 'NWS alerts: ' ~ (s.alert_names | join(' • '))] -%}
+      {%- endif -%}
+      {%- set f = 'sensor.la_jolla_wildfire_perimeters' -%} {%- set fires = state_attr(f, 'features') -%} {%- set fire_label = 'Wildfires (100 mi, 10+ ac): ' -%} {%- if not is_number(states(f)) or fires is not list or states(f) | int(-1) != fires | count -%}
+        {%- set s.lines = s.lines + [fire_label ~ 'Data unavailable'] -%}
+      {%- elif not fires -%}
+        {%- set s.lines = s.lines + [fire_label ~ 'None mapped'] -%}
+      {%- else -%}
+        {%- set largest = fires[0].get('attributes', {}) -%}
+        {%- set count_label = (fires | count) ~ (' mapped perimeter' if fires | count == 1 else ' mapped perimeters') -%}
+        {%- set detail = [count_label, largest.get('poly_IncidentName') or 'Unnamed fire'] -%}
+        {%- if is_number(largest.get('poly_GISAcres')) -%}
+          {%- set detail = detail + ['{:,}'.format(largest.get('poly_GISAcres') | round(0) | int(0)) ~ ' ac'] -%}
+        {%- endif -%}
+        {%- if is_number(largest.get('attr_PercentContained')) -%}
+          {%- set detail = detail + [(largest.get('attr_PercentContained') | round(0) | int(0)) ~ '% contained'] -%}
+        {%- else -%}
+          {%- set detail = detail + ['Containment not reported'] -%}
+        {%- endif -%}
+        {%- set s.lines = s.lines + [fire_label ~ (detail | join(' • '))] -%}
+      {%- endif -%}
+      {%- set cutoff = as_timestamp(now() - timedelta(days=7)) -%} {%- set tracked = states.geo_location | selectattr('attributes.source', 'defined') | selectattr('attributes.source', 'eq', 'usgs_earthquakes_feed') | list -%} {%- for q in tracked -%}
+        {%- if q.attributes.get('type') == 'earthquake' and q.attributes.get('magnitude') | float(-1) >= 3 and as_timestamp(q.attributes.get('time'), 0) >= cutoff -%}
+          {%- set s.quakes = s.quakes + [q] -%}
+        {%- endif -%}
+      {%- endfor -%} {%- set quake_label = 'Earthquakes (M3+, 7 days): ' -%} {%- if s.quakes -%}
+        {%- set strongest = (s.quakes | sort(attribute='attributes.magnitude', reverse=true))[0] -%}
+        {%- set detail = 'M' ~ (strongest.attributes.magnitude | float(0) | round(1)) ~ ' ' ~ (strongest.attributes.get('place') or 'location not reported') -%}
+        {%- if is_number(strongest.state) and strongest.attributes.get('unit_of_measurement') == 'km' -%}
+          {%- set detail = detail ~ ' (' ~ ((strongest.state | float(0) / 1.609344) | round(0) | int(0)) ~ ' mi away)' -%}
+        {%- endif -%}
+        {%- set s.lines = s.lines + [quake_label ~ (s.quakes | count) ~ ' tracked • ' ~ detail] -%}
+      {%- elif not is_number(states('sensor.earthquakes')) or (states('sensor.earthquakes') | int(0) > 0 and not tracked) -%}
+        {%- set s.lines = s.lines + [quake_label ~ 'Feed details unavailable'] -%}
+      {%- else -%}
+        {%- set s.lines = s.lines + [quake_label ~ 'None reported by local USGS feed'] -%}
+      {%- endif -%} {{- s.lines | join('\n') -}}
+
+# ---- Trash, recycling and yard waste -----------------------------------------------
+# From pickup calendars that already allow for holidays.
+
+- name: Next pickup
+  default_entity_id: sensor.neighborhood_next_pickup
+  state: |-
+    {%- macro label(d) -%}{%- set gap = (d - now().date()).days -%}
+    {{ 'Today' if gap == 0 else 'Tomorrow' if gap == 1 else d.strftime('%a, %b ') ~ d.day }}{%- endmacro -%}
+    {%- set g = state_attr('sensor.garbage_pickup', 'start') -%}
+    {%- set rr = state_attr('sensor.recycle_pickup', 'start') -%}
+    {%- if g -%}
+    {%- set base = as_local(as_datetime(g)).date() -%}
+    {%- set r = as_local(as_datetime(rr)).date() if rr else none -%}
+    {%- set y = state_attr('sensor.yard_waste_pickup', 'start') -%}
+    {%- set y = as_local(as_datetime(y)).date() if y else none -%}
+    {{ label(base) }}: {{ (['trash'] + (['recycling'] if r == base else []) + (['yard waste'] if y == base else [])) | join(', ') }}
+    {%- else -%}Schedule unavailable{%- endif -%}
+
+# ---- Airspace and airport ----------------------------------------------------------
+# The time to the airport is Waze's estimate.
+
+- name: Airspace
+  default_entity_id: sensor.neighborhood_airspace
+  state: |-
+    {%- if has_value('sensor.channel_niner_summary') -%}
+    {%- set a = 'sensor.channel_niner_summary' -%}
+    {%- set c = state_attr(a, 'callsign') -%}{%- set h = state_attr(a, 'altitude') -%}
+    {{ states(a) | replace(' near home', '') }}{%- if c %}: {{ c }}
+    {%- if state_attr(a, 'aircraft_type') %} ({{ state_attr(a, 'aircraft_type') }}){% endif %}
+    {%- if h %} at {{ '{:,}'.format(h | int) }} ft{% endif %}
+    {%- if state_attr(a, 'route') %}, {{ state_attr(a, 'route') }}{% endif %}{% endif -%}
+    {%- else -%}Unavailable{%- endif -%}
+- name: Minutes to the airport
+  default_entity_id: sensor.neighborhood_airport_minutes
+  unit_of_measurement: min
+  state: '{{ states(''sensor.waze_travel_time'') | float | round(1) }}'
+
+# ---- Keeping the last good weather alerts ------------------------------------------
+
+- triggers:
+  - trigger: state
+    entity_id: sensor.la_jolla_nws_alerts
+  - trigger: time_pattern
+    minutes: /1
+  conditions:
+  - condition: template
+    value_template: |-
+      {% set a = 'sensor.la_jolla_nws_alerts' %} {% set features = state_attr(a, 'features') %} {{ is_number(states(a)) and features is list
+         and states(a) | int(-1) == features | count
+         and as_timestamp(now()) - as_timestamp(states[a].last_reported, 0) < 600 }}
+  sensor:
+  - name: La Jolla NWS Alerts Last Good
+    icon: mdi:weather-cloudy-alert
+    state: '{{ states(''sensor.la_jolla_nws_alerts'') | int(-1) }}'
+    attributes:
+      alert_names: |-
+        {% set ns = namespace(names=[]) %} {% for f in state_attr('sensor.la_jolla_nws_alerts', 'features') or [] %}
+          {% set event = f.get('properties', {}).get('event') or 'Unspecified alert' %}
+          {% if event not in ns.names %}{% set ns.names = ns.names + [event] %}{% endif %}
+        {% endfor %} {{ ns.names }}
+      last_good: '{{ states[''sensor.la_jolla_nws_alerts''].last_reported.isoformat() }}'
+
+# ---- The holiday in the banner -----------------------------------------------------
+
+- triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: event
+    event_type: event_template_reloaded
+  - trigger: time
+    at: 00:00:01
+  - trigger: time_pattern
+    minutes: /30
+  - trigger: state
+    entity_id: calendar.holidays_in_united_states
+  actions:
+  - variables:
+      day: '{{ now().date() | string }}'
+  - action: calendar.get_events
+    target:
+      entity_id: calendar.holidays_in_united_states
+    data:
+      start_date_time: '{{ day }} 00:00:00'
+      duration:
+        hours: 24
+    response_variable: found
+    continue_on_error: true
+  - variables:
+      holiday: |-
+        {%- set events = (found | default({}, true)).get('calendar.holidays_in_united_states', {}).get('events', []) -%} {%- set extra = [
+          "Christmas Eve", "Easter Sunday", "Mother's Day", "Halloween", "Tax Day",
+          "Flag Day", "Daylight Saving Time starts", "Daylight Saving Time ends",
+          "Father's Day", "New Year's Eve", "Valentine's Day", "St. Patrick's Day",
+          "Easter Monday", "Cinco de Mayo", "Election Day", "Black Friday"
+        ] -%} {%- set ns = namespace(public=[], other=[]) -%} {%- for e in events if e.start[:10] <= day < e.end[:10] -%}
+          {%- set name = e.summary | replace('’', "'") -%}
+          {%- if (e.description | default('', true)).startswith('Public holiday') -%}
+            {%- set ns.public = ns.public + [name | replace('(substitute)', '(observed)')] -%}
+          {%- elif name in extra -%}
+            {%- set ns.other = ns.other + [name] -%}
+          {%- endif -%}
+        {%- endfor -%} {{ (ns.public + ns.other + ['none']) | first }}
+  sensor:
+  - name: Holiday Today
+    default_entity_id: sensor.holiday_today
+    icon: mdi:calendar-star
+    state: '{{ holiday | trim }}'
+
