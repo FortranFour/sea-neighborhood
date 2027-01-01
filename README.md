@@ -76,6 +76,8 @@ The pictures are not in this copy, because their owners have different terms.
 
 This page has no sign-in, ads or tracking cookies, and its owner does not try to identify visitors. Cloudflare, which delivers the page, shows the owner visitor totals and a sample of recent requests, including internet addresses. Home Assistant's cloud service also carries the traffic and may keep its own logs. Maps, radar, wildfires and earthquakes load directly from their providers, which also see visitors' addresses.
 
+Links on the page lead to other sites, including GitHub (owned by Microsoft), where this note is kept. Those sites have their own privacy policies and may use cookies. GitHub shows the owner how many people view this repository, but not who they are.
+
 About 65 pages can be open at once, and 4 per household. If the page is full, try again in a few minutes.
 
 ## What was removed
