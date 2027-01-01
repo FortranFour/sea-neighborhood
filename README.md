@@ -72,6 +72,12 @@ The pictures are not in this copy, because their owners have different terms.
 | Keeling Curve | Photo by the NOAA Corps. Data from Scripps and NOAA. |
 | Grunion, leopard sharks, Ellen Browning Scripps, Walter Munk | Made with the help of AI |
 
+## Privacy and limits
+
+This page has no sign-in, ads or tracking cookies, and its owner does not try to identify visitors. Cloudflare, which delivers the page, shows the owner visitor totals and a sample of recent requests, including internet addresses. Home Assistant's cloud service also carries the traffic and may keep its own logs. Maps, radar, wildfires and earthquakes load directly from their providers, which also see visitors' addresses.
+
+About 65 pages can be open at once, and 4 per household. If the page is full, try again in a few minutes.
+
 ## What was removed
 
 - How the trash and mail lines are worked out, because that describes one household's private equipment
